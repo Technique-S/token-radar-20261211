@@ -766,6 +766,36 @@ export function sensitivity(row: RadarRow, asOf: string, model: ModelConstants =
   return out;
 }
 
+/** The model's own arithmetic on a synthetic snapshot, so a change to the formula fails loudly. */
+export function selfTest(): string | null {
+  const snapshot: Snapshot = {
+    as_of: '2026-12-11',
+    source: 'self-test',
+    floor_usd: 1_000_000,
+    watchlist: ['watch-one'],
+    protocols: [
+      { slug: 'watch-one', name: 'Watch One', category: 'Lending', chains: ['Ethereum'], tvl_usd: 5_000_000, change_7d: 10, mcap_usd: null, listed_at: '2020-01-01', gecko_id: null, symbol: null },
+      { slug: 'early-one', name: 'Early One', category: 'DEX', chains: ['Base'], tvl_usd: 4_000_000, change_7d: -5, mcap_usd: null, listed_at: '2021-01-01', gecko_id: null, symbol: null },
+      { slug: 'live-one', name: 'Live One', category: 'Perp', chains: ['Arbitrum'], tvl_usd: 3_000_000, change_7d: 0, mcap_usd: 2_000_000, listed_at: '2022-01-01', gecko_id: 'x', symbol: 'LIVE' },
+    ],
+  };
+  const { board, radar } = buildRadar(snapshot);
+  const issues: string[] = [];
+  if (board.length !== 2) issues.push(`expected 2 pre-token rows, got ${board.length}`);
+  if (board[0] && board[1] && board[0].implied_value_usd < board[1].implied_value_usd) issues.push('the board is not ordered by implied value');
+  const row = radar.rows[0];
+  if (row === undefined) {
+    issues.push('the board has no row');
+  } else {
+    if (row.sensitivity.length !== 9) issues.push(`expected 9 sensitivity points, got ${row.sensitivity.length}`);
+    if (row.farm_log.length < 100) issues.push('the farm log is too short');
+    if (row.explain.length < 100) issues.push('the explanation is too short');
+    if (radar.digest.rows !== 2) issues.push('the digest does not cover the board');
+    if (radar.digest.categories.length < 2) issues.push('the digest has no categories');
+  }
+  return issues.length === 0 ? null : issues.join('; ');
+}
+
 export function radarRow(row: BoardRow, asOf: string): RadarRow {
   const base: RadarRow = {
     rank: row.rank,

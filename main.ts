@@ -16,7 +16,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildRadar, dataScript, parseSnapshot, validateBoard } from './lib/model.ts';
+import { buildRadar, dataScript, parseSnapshot, selfTest, validateBoard } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -43,6 +43,15 @@ if (!existsSync(inputFile)) {
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
+if (arg('self-test', 'false') === 'true') {
+  const issue = selfTest();
+  if (issue !== null) {
+    process.stderr.write(`token radar self-test: ${issue}\n`);
+    process.exit(1);
+  }
+  process.stdout.write('token radar self-test: ok\n');
+  process.exit(0);
+}
 const { board, radar } = buildRadar(snapshot);
 const issue = validateBoard(board, snapshot);
 if (issue !== null) {
