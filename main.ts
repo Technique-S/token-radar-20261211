@@ -42,7 +42,6 @@ if (!existsSync(inputFile)) {
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
-const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
 if (arg('self-test', 'false') === 'true') {
   const issue = selfTest();
   if (issue !== null) {
@@ -52,6 +51,7 @@ if (arg('self-test', 'false') === 'true') {
   process.stdout.write('token radar self-test: ok\n');
   process.exit(0);
 }
+const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
 const { board, radar } = buildRadar(snapshot);
 const issue = validateBoard(board, snapshot);
 if (issue !== null) {
