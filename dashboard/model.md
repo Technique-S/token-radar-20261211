@@ -123,6 +123,13 @@ reads `data.js`, which `main.ts` writes beside it from the same board, and shows
 The page recomputes every row from `RADAR.model` and flags any row whose number differs from
 `board.json` as stale data. It makes no network request and reads no file except `data.js`.
 
+## The sensitivity grid
+
+Every row also carries `sensitivity`: the same row under a grid of growth assumptions (-80%, 0%, +150%)
+and maturity windows (0, 730 and 1460 days), computed by `sensitivity` with the row's own TVL, category,
+growth and listing date. The dialog shows the nine values so a reader can see how much of the estimate
+depends on the growth and age assumptions rather than only on the base number.
+
 ## What the model does not do
 
 It is not a price, an oracle or a recommendation. It estimates what a token might capture from a

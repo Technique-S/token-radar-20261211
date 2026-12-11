@@ -367,6 +367,14 @@
         el('tbody', null, rows)
       ),
       el('p', { class: 'sub', text: 'Oldest listing: ' + (d.oldest === null ? 'none in the snapshot' : d.oldest.name + ', ' + d.oldest.age_days + ' days') + '. Newest: ' + (d.newest === null ? 'none' : d.newest.name + ', ' + d.newest.age_days + ' days') + '.' }),
+      el('details', null, el('summary', { text: 'Farm plans by category' }),
+        el('table', { class: 'digest' },
+          el('thead', null, el('tr', null, el('th', { text: 'Category' }), el('th', { text: 'Rows' }), el('th', { text: 'Top rows' }), el('th', { text: 'Claim note' }))),
+          el('tbody', null, (d.plans || []).map(function (p) {
+            return el('tr', null, el('td', { text: p.category }), el('td', { text: String(p.count) }), el('td', { text: (p.top_slugs || []).join(', ') }), el('td', { text: p.claim_note || '' }));
+          }))
+        )
+      ),
       el('details', null, el('summary', { text: 'A farm log to copy' }), el('pre', { text: d.farm_log_example }))
     );
   }
