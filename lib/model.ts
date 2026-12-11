@@ -775,7 +775,7 @@ export function selfTest(): string | null {
     watchlist: ['watch-one'],
     protocols: [
       { slug: 'watch-one', name: 'Watch One', category: 'Lending', chains: ['Ethereum'], tvl_usd: 5_000_000, change_7d: 10, mcap_usd: null, listed_at: '2020-01-01', gecko_id: null, symbol: null },
-      { slug: 'early-one', name: 'Early One', category: 'DEX', chains: ['Base'], tvl_usd: 4_000_000, change_7d: -5, mcap_usd: null, listed_at: '2021-01-01', gecko_id: null, symbol: null },
+      { slug: 'early-one', name: 'Early One', category: 'DEX', chains: ['Base'], tvl_usd: 900_000, change_7d: -5, mcap_usd: null, listed_at: '2021-01-01', gecko_id: null, symbol: null },
       { slug: 'live-one', name: 'Live One', category: 'Perp', chains: ['Arbitrum'], tvl_usd: 3_000_000, change_7d: 0, mcap_usd: 2_000_000, listed_at: '2022-01-01', gecko_id: 'x', symbol: 'LIVE' },
     ],
   };
