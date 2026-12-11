@@ -339,6 +339,26 @@
     }
   }
 
+  function digestPanel() {
+    var d = DATA.digest;
+    if (!d) return el('section', { class: 'panel' }, el('h2', { text: 'Market digest' }));
+    var money = function (v) { return '$' + (v / 1e6).toFixed(1) + 'M'; };
+    var rows = d.categories.map(function (c) {
+      var top = c.top[0] === undefined ? '—' : c.top[0].name + ' (' + money(c.top[0].implied_value_usd) + ')';
+      return el('tr', null, el('td', { text: c.category }), el('td', { text: String(c.count) }), el('td', { text: money(c.total_tvl_usd) }), el('td', { text: money(c.median_implied_usd) }), el('td', { text: top }));
+    });
+    return el('section', { class: 'panel' },
+      el('h2', { text: 'Market digest' }),
+      el('p', { text: d.rows + ' pre-token protocols ranked, ' + d.watchlist_covered + ' of ' + d.watchlist_total + ' on the watchlist, ' + money(d.total_tvl_usd) + ' of TVL, median implied value ' + money(d.median_implied_usd) + '.' }),
+      el('table', { class: 'digest' },
+        el('thead', null, el('tr', null, el('th', { text: 'Category' }), el('th', { text: 'Rows' }), el('th', { text: 'TVL' }), el('th', { text: 'Median implied' }), el('th', { text: 'Top' }))),
+        el('tbody', null, rows)
+      ),
+      el('p', { class: 'sub', text: 'Oldest listing: ' + (d.oldest === null ? 'none in the snapshot' : d.oldest.name + ', ' + d.oldest.age_days + ' days') + '. Newest: ' + (d.newest === null ? 'none' : d.newest.name + ', ' + d.newest.age_days + ' days') + '.' }),
+      el('details', null, el('summary', { text: 'A farm log to copy' }), el('pre', { text: d.farm_log_example }))
+    );
+  }
+
   function render() {
     app.textContent = '';
     var shell = el('div', { class: 'shell' });
@@ -347,6 +367,7 @@
     shell.appendChild(controls());
     shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
     if (state.tab === 'pre-token') shell.appendChild(modelPanel());
+    if (state.tab === 'pre-token') shell.appendChild(digestPanel());
     app.appendChild(shell);
     app.setAttribute('aria-busy', 'false');
     if (!dialog.isConnected) app.appendChild(dialog);

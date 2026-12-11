@@ -8,14 +8,16 @@
 //
 // Implied value follows only from the snapshot's own figures:
 //
-//   base       = tvl_usd x BASE_MULTIPLE
-//   growth     = clamp(change_7d, -60, 120) per cent
-//   growthMult = 1 + (growth / 100) x GROWTH_WEIGHT
-//   maturity   = 0.6 + min(age_days, 1095) / 1095 x 0.4   (age_days unknown: 365)
+//   base       = tvl_usd x base_multiple x capture(category)
+//   growth     = clamp(change_7d, growth_floor, growth_cap) per cent
+//   growthMult = 1 + (growth / 100) x growth_weight
+//   maturity   = maturity_floor + min(age_days, maturity_days) / maturity_days x maturity_range
+//                (age_days unknown: unknown_age_days)
 //   implied    = max(1, round(base x growthMult x maturity))
 //
-// The constants are the house model's, stated in the dashboard and changeable in the model sandbox. No
-// protocol name is ever special-cased: the same function scores every row.
+// The constants are the model's own (radar-2), stated in the dashboard and changeable in the model
+// sandbox. No protocol name is ever special-cased: the same function scores every row, and the
+// capture factor follows the snapshot's category field.
 
 /** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
 export interface SnapshotProtocol {
@@ -156,7 +158,7 @@ export interface LiveRow {
   change_7d: number | null;
 }
 
-/** Everything the dashboard needs: the board, the live set, and the model it runs. */
+/** Everything the dashboard renders: the board, the live set, and the model it runs. */
 export interface RadarData {
   as_of: string;
   source: string;
@@ -169,6 +171,220 @@ export interface RadarData {
   live_size: number;
   rows: RadarRow[];
   live: LiveRow[];
+  digest: Digest;
+}
+
+/** A category's place in the digest: how many rows, their TVL, the middle implied value and the top three. */
+export interface DigestCategory {
+  category: string;
+  count: number;
+  total_tvl_usd: number;
+  median_implied_usd: number;
+  top: Array<{ slug: string; name: string; implied_value_usd: number }>;
+}
+
+/** The whole board in one document: totals, per-category counts, the oldest and newest listings and
+ *  a filled farm-log example, so the dashboard and the dossier quote one place for all of it. */
+export interface Digest {
+  as_of: string;
+  rows: number;
+  watchlist_covered: number;
+  watchlist_total: number;
+  median_implied_usd: number;
+  total_tvl_usd: number;
+  categories: DigestCategory[];
+  oldest: { slug: string; name: string; age_days: number } | null;
+  newest: { slug: string; name: string; age_days: number } | null;
+  farm_log_example: string;
+}
+
+/** What a category's position is, as a farmer reads it: the note, what to watch and how to claim. */
+export interface CategoryGuidance {
+  note: string;
+  watch: string;
+  claim: string;
+}
+
+/** The guidance a category pattern names, with the market-neutral note as the fallback. */
+const CATEGORY_GUIDANCE: ReadonlyArray<{ pattern: RegExp } & CategoryGuidance> = [
+  {
+    pattern: /\b(lend|lending|cdp|collateral|vault)\b/,
+    note: 'Lending positions earn interest on deposits or pay it on borrows, and the protocol may add liquidity rewards on top.',
+    watch: 'Interest rates and the liquidation threshold: a deposit is not always risk-free, and a borrow needs a margin.',
+    claim: 'Rewards usually need a claim step; never pay a fee to claim.',
+  },
+  {
+    pattern: /\b(dex|amm|swap|pool|liquidity|farm|farming|yield)\b/,
+    note: 'Liquidity positions earn trading fees and often a farming reward, split with the other depositors in the pool.',
+    watch: 'The fee tier and the pool’s depth: a shallow pool can move the price on a large swap.',
+    claim: 'Farm rewards often accrue to a receipt or a position; claim from the protocol’s own page.',
+  },
+  {
+    pattern: /\b(bridge|intent|cross-chain|cross chain)\b/,
+    note: 'Bridge positions earn fees on assets moving between chains, and an intent route may pay a relayer rather than the position.',
+    watch: 'Which chain the position sits on and how long a transfer takes: the position is only as available as that chain.',
+    claim: 'Claim only from the bridge’s own page; bridge claims are a common phishing target.',
+  },
+  {
+    pattern: /\b(stak|restak|liquid staking)\b/,
+    note: 'Staking positions earn the protocol’s reward, and a liquid staking token may trade below or above its redemption value.',
+    watch: 'The reward rate and the token’s price: a liquid staking position is worth what its token is worth.',
+    claim: 'Unstaking may take time; follow the protocol’s unstaking page, not a third-party claim link.',
+  },
+  {
+    pattern: /\b(perp|derivative|options?|prediction)\b/,
+    note: 'Derivative positions earn funding, fees or settlement, and their value depends on the underlying market.',
+    watch: 'Margin and liquidation levels: a leveraged position can be closed by the market, not by the farmer.',
+    claim: 'Rewards may be auto-compounded or claimable; check the protocol’s own rewards page.',
+  },
+  {
+    pattern: /\b(curator|allocator|strategy|managed)\b/,
+    note: 'Managed or curated positions earn a share of the strategy’s performance, and the curator’s decisions are the position’s risk.',
+    watch: 'The curator’s track record and the fee taken from the strategy: the position is only as good as the decisions behind it.',
+    claim: 'Performance fees and claims often need a separate claim step; never pay to claim.',
+  },
+  {
+    pattern: /\b(rwa|real asset|treasury|tokenized)\b/,
+    note: 'Real-asset positions earn yield on a backing asset, and the position’s value follows that asset rather than a token market.',
+    watch: 'The backing asset and the custodian: the position is only as safe as the asset and the party holding it.',
+    claim: 'Rewards may be paid by the asset’s issuer; follow the issuer’s page.',
+  },
+  {
+    pattern: /\b(insurance|cover|underwrit)\b/,
+    note: 'Insurance positions earn premiums or losses from covering risk, and the outcome depends on the events covered.',
+    watch: 'The covered events and the pool’s capital: a cover can pay out more than the position earns.',
+    claim: 'Claims may need a report or a proof; use the protocol’s own claims flow.',
+  },
+  {
+    pattern: /\b(pay|payments|merchant)\b/,
+    note: 'Payments positions earn fees on volume processed, and the protocol may reward merchants or users separately.',
+    watch: 'Volume and the fee take: the position earns what flows through it, not a fixed rate.',
+    claim: 'Rewards may be tied to a merchant or a campaign; check the campaign’s own page.',
+  },
+  {
+    pattern: /\b(stable|mint|issue)\b/,
+    note: 'Stablecoin and issuance positions earn fees or reserve income, and the value follows the peg rather than a market.',
+    watch: 'The peg and the reserve: a stable position is only as stable as its backing.',
+    claim: 'Rewards may be claimable at any time; avoid any site that asks for a fee or a seed phrase.',
+  },
+];
+
+/** The guidance a category pattern names, or the market-neutral note for an unlisted category. */
+export function categoryGuidance(category: string | null): CategoryGuidance {
+  const text = (category ?? '').toLowerCase();
+  for (const entry of CATEGORY_GUIDANCE) if (entry.pattern.test(text)) return entry;
+  return {
+    note: 'The position earns whatever the protocol pays in fees, rewards or interest, and its value follows the protocol’s own market.',
+    watch: 'Check the protocol’s official page for the current fee, reward and risk before you commit.',
+    claim: 'Claim only from a link the protocol publishes; never pay a fee, a gas token or a seed phrase to claim.',
+  };
+}
+
+/** A farm log a farmer can copy: the position, the rule, and the actions that keep it counted. */
+export function farmLogTemplate(p: RadarRow, age: number | null): string {
+  const hold = holdDaysFor(age);
+  const chains = p.chains.slice(0, 3).join(', ') || 'unknown chain';
+  const tvl = p.tvl_usd >= 1_000_000_000 ? `$${(p.tvl_usd / 1e9).toFixed(2)}B` : p.tvl_usd >= 1_000_000 ? `$${(p.tvl_usd / 1e6).toFixed(1)}M` : `$${Math.round(p.tvl_usd / 1000)}K`;
+  return [
+    `# Farm log: ${p.name} (${p.slug})`,
+    '',
+    `- Snapshot as of: the board's as_of date`,
+    `- Category: ${p.category ?? 'unlisted'}`,
+    `- Chain: ${chains}`,
+    `- Listed: ${age === null ? 'no listing date in the snapshot' : `${age} days before the snapshot`}`,
+    `- TVL at the snapshot: ${tvl}`,
+    `- Implied value: $${(p.implied_value_usd / 1e6).toFixed(1)}M`,
+    `- Hold: at least ${hold} days`,
+    '',
+    '## The position',
+    '- Wallet: <the address you fund from>',
+    '- Capital: <the amount you commit, and the gas you keep back>',
+    '- Position: <the deposit, borrow, pool or stake you made, with the transaction hash>',
+    '',
+    '## Each week',
+    '- One qualifying action: <deposit, borrow, swap, vote or stake>, with the date and the hash',
+    '- Any new reward or airdrop announcement: <what the protocol said, and where>',
+    '- Any change in the protocol’s fee, risk or claim rules: <what changed, and what you did>',
+    '',
+    '## Withdrawal',
+    '- Claimed: <what you claimed, when, from which page>',
+    '- Withdrawn: <the position you closed, with the hash>',
+    '- Notes: <anything that changed the plan>',
+  ].join('\n');
+}
+
+/** The board as one digest: totals, per-category counts and top rows, the oldest and newest listings, and a filled farm-log example. */
+export function digestBoard(rows: RadarRow[], watchlist: string[], asOf: string): Digest {
+  const grouped = new Map<string, RadarRow[]>();
+  for (const row of rows) {
+    const key = row.category ?? 'Unlisted';
+    const list = grouped.get(key) ?? [];
+    list.push(row);
+    grouped.set(key, list);
+  }
+  const categories: DigestCategory[] = [...grouped.entries()]
+    .map(([category, list]) => {
+      const sorted = [...list].sort((a, b) => a.implied_value_usd - b.implied_value_usd);
+      const middle = sorted[Math.floor(sorted.length / 2)] ?? sorted[0]!;
+      const top = [...list]
+        .sort((a, b) => b.implied_value_usd - a.implied_value_usd)
+        .slice(0, 3)
+        .map((row) => ({ slug: row.slug, name: row.name, implied_value_usd: row.implied_value_usd }));
+      return {
+        category,
+        count: list.length,
+        total_tvl_usd: list.reduce((sum, row) => sum + row.tvl_usd, 0),
+        median_implied_usd: middle.implied_value_usd,
+        top,
+      };
+    })
+    .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
+  const withAge = rows.filter((row): row is RadarRow & { age_days: number } => typeof row.age_days === 'number');
+  const oldest = withAge.reduce<(RadarRow & { age_days: number }) | null>((best, row) => (best === null || row.age_days > best.age_days ? row : best), null);
+  const newest = withAge.reduce<(RadarRow & { age_days: number }) | null>((best, row) => (best === null || row.age_days < best.age_days ? row : best), null);
+  const sortedValues = rows.map((row) => row.implied_value_usd).sort((a, b) => a - b);
+  return {
+    as_of: asOf,
+    rows: rows.length,
+    watchlist_covered: rows.filter((row) => watchlist.includes(row.slug)).length,
+    watchlist_total: watchlist.length,
+    median_implied_usd: sortedValues.length === 0 ? 0 : sortedValues[Math.floor(sortedValues.length / 2)]!,
+    total_tvl_usd: rows.reduce((sum, row) => sum + row.tvl_usd, 0),
+    categories,
+    oldest: oldest === null ? null : { slug: oldest.slug, name: oldest.name, age_days: oldest.age_days },
+    newest: newest === null ? null : { slug: newest.slug, name: newest.name, age_days: newest.age_days },
+    farm_log_example: rows.length === 0 ? '' : farmLogTemplate(rows[0]!, rows[0]!.age_days),
+  };
+}
+
+/** The digest as one sentence, for the dashboard's summary line and the dossier. */
+export function digestSentence(digest: Digest): string {
+  const largest = digest.categories[0];
+  const money = (value: number) => `$${(value / 1e9).toFixed(2)}B`;
+  return `${digest.rows} pre-token protocols ranked, ${digest.watchlist_covered} of ${digest.watchlist_total} on the watchlist, ${money(digest.total_tvl_usd)} of TVL, ${money(digest.median_implied_usd)} median implied value${largest === undefined ? '' : `, and the largest group ${largest.category} at ${largest.count}`}.`;
+}
+
+/** The digest as markdown, for a dashboard panel and for a dossier's summary section. */
+export function digestMarkdown(digest: Digest): string {
+  const lines = [
+    `# Token radar digest: ${digest.as_of}`,
+    '',
+    `${digest.rows} pre-token protocols, ${digest.watchlist_covered} of ${digest.watchlist_total} on the watchlist, ${digest.total_tvl_usd.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })} of TVL, median implied value $${(digest.median_implied_usd / 1e6).toFixed(1)}M.`,
+    '',
+    '| Category | Rows | TVL | Median implied | Top |',
+    '| --- | ---: | ---: | ---: | --- |',
+    ...digest.categories.map((category) => {
+      const top = category.top[0] === undefined ? '—' : `${category.top[0].name} ($${(category.top[0].implied_value_usd / 1e6).toFixed(1)}M)`;
+      return `| ${category.category} | ${category.count} | $${(category.total_tvl_usd / 1e6).toFixed(1)}M | $${(category.median_implied_usd / 1e6).toFixed(1)}M | ${top} |`;
+    }),
+    '',
+    `Oldest listing: ${digest.oldest === null ? 'none in the snapshot' : `${digest.oldest.name}, ${digest.oldest.age_days} days`}. Newest: ${digest.newest === null ? 'none' : `${digest.newest.name}, ${digest.newest.age_days} days`}.`,
+    '',
+    '## A farm log to copy',
+    '',
+    digest.farm_log_example,
+  ];
+  return lines.join('\n');
 }
 
 /** Why the snapshot is not one this model can score. */
@@ -443,6 +659,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     live_size: live.length,
     rows: board.map(radarRow),
     live,
+    digest: digestBoard(board.map(radarRow), snapshot.watchlist, snapshot.as_of),
   };
   return { board, radar };
 }
