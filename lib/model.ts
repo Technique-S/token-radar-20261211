@@ -145,6 +145,7 @@ export interface RadarRow {
   growth_multiplier: number;
   maturity_multiplier: number;
   capture_multiplier: number;
+  farm_log: string;
 }
 
 /** A live-token protocol: it already trades, so the board shows the market's own value, not a model's. */
@@ -183,6 +184,14 @@ export interface DigestCategory {
   top: Array<{ slug: string; name: string; implied_value_usd: number }>;
 }
 
+/** One category's farm-plan summary: how many rows carry a plan and the top three names. */
+export interface DigestPlan {
+  category: string;
+  count: number;
+  top_slugs: string[];
+  claim_note: string;
+}
+
 /** The whole board in one document: totals, per-category counts, the oldest and newest listings and
  *  a filled farm-log example, so the dashboard and the dossier quote one place for all of it. */
 export interface Digest {
@@ -195,6 +204,7 @@ export interface Digest {
   categories: DigestCategory[];
   oldest: { slug: string; name: string; age_days: number } | null;
   newest: { slug: string; name: string; age_days: number } | null;
+  plans: DigestPlan[];
   farm_log_example: string;
 }
 
@@ -353,6 +363,7 @@ export function digestBoard(rows: RadarRow[], watchlist: string[], asOf: string)
     categories,
     oldest: oldest === null ? null : { slug: oldest.slug, name: oldest.name, age_days: oldest.age_days },
     newest: newest === null ? null : { slug: newest.slug, name: newest.name, age_days: newest.age_days },
+    plans: farmPlanIndex(rows),
     farm_log_example: rows.length === 0 ? '' : farmLogTemplate(rows[0]!, rows[0]!.age_days),
   };
 }
@@ -622,7 +633,74 @@ export function liveRows(snapshot: Snapshot): LiveRow[] {
     }));
 }
 
-/** A board row's compact form for data.js, with the farm plan generated in the page. */
+/** One farm plan document per row: what the position is, what to watch, when to claim and when to leave. */
+export function farmPlanDocument(row: RadarRow, age: number | null): string {
+  const guidance = categoryGuidance(row.category);
+  const hold = holdDaysFor(age);
+  const chains = row.chains.length > 0 ? row.chains.slice(0, 4).join(', ') : 'unknown chain';
+  const tvl = row.tvl_usd >= 1_000_000_000 ? `$${(row.tvl_usd / 1e9).toFixed(2)}B` : row.tvl_usd >= 1_000_000 ? `$${(row.tvl_usd / 1e6).toFixed(1)}M` : `$${Math.round(row.tvl_usd / 1000)}K`;
+  const implied = row.implied_value_usd >= 1_000_000_000 ? `$${(row.implied_value_usd / 1e9).toFixed(2)}B` : row.implied_value_usd >= 1_000_000 ? `$${(row.implied_value_usd / 1e6).toFixed(1)}M` : `$${Math.round(row.implied_value_usd / 1000)}K`;
+  const lines = [
+    `# Farm plan: ${row.name} (${row.slug})`,
+    '',
+    `Snapshot as of the board's as_of date`,
+    `- Category: ${row.category ?? 'unlisted'}`,
+    `- Chain: ${chains}`,
+    `- TVL: ${tvl}`,
+    `- Implied value: ${implied}`,
+    `- Age: ${age === null ? 'no listing date in the snapshot' : `${age} days since first listed`}`,
+    `- Hold: at least ${hold} days`,
+    `- Seven-day TVL change: ${row.change_7d === null ? 'not reported' : `${row.change_7d >= 0 ? '+' : ''}${row.change_7d.toFixed(1)}%`}`,
+    '',
+    '## Before you start',
+    `- ${guidance.note}`,
+    `- Watch: ${guidance.watch}`,
+    '- Fund a fresh wallet with only the capital you plan to commit, and keep the gas you need back.',
+    '- Check the protocol’s own page for the current fee, reward and risk; do not rely on this plan for a number that changes.',
+    '',
+    '## The position',
+    `- Supply or stake only what the plan’s capital allows: a position you can hold for ${hold} days without selling.`,
+    '- One qualifying action each week keeps the position active; a position that goes idle may stop earning.',
+    `- Record the transaction hash and the date in the farm log below.`,
+    '',
+    '## Claim',
+    `- ${guidance.claim}`,
+    '- Claim only from a link the protocol publishes, and never pay a fee, a gas token or a seed phrase to claim.',
+    '',
+    '## When to leave',
+    '- The protocol changes the fee, the risk or the claim rules in a way the plan does not cover.',
+    '- The position’s value moves against you for longer than the hold, or the chain halts.',
+    '- A better opportunity appears that does not need the same capital.',
+    '',
+    '## Farm log',
+    '',
+    farmLogTemplate(row, age),
+  ];
+  return lines.join('\n');
+}
+
+/** The digest’s plan summary: one line per category with its count and top rows. */
+export function farmPlanIndex(rows: RadarRow[]): DigestPlan[] {
+  const grouped = new Map<string, RadarRow[]>();
+  for (const row of rows) {
+    const key = row.category ?? 'Unlisted';
+    const list = grouped.get(key) ?? [];
+    list.push(row);
+    grouped.set(key, list);
+  }
+  return [...grouped.entries()]
+    .map(([category, list]) => ({
+      category,
+      count: list.length,
+      top_slugs: [...list]
+        .sort((a, b) => b.implied_value_usd - a.implied_value_usd)
+        .slice(0, 3)
+        .map((row) => row.slug),
+      claim_note: categoryGuidance(category).claim,
+    }))
+    .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
+}
+
 export function radarRow(row: BoardRow): RadarRow {
   return {
     rank: row.rank,
@@ -639,6 +717,7 @@ export function radarRow(row: BoardRow): RadarRow {
     growth_multiplier: row.model.growth_multiplier,
     maturity_multiplier: row.model.maturity_multiplier,
     capture_multiplier: row.model.capture,
+    farm_log: farmPlanDocument(row, row.age_days),
   };
 }
 

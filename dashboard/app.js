@@ -332,6 +332,11 @@
         return el('li', null, el('b', { text: action }), el('span', { class: 'cost', text: tail }));
       }))
     ));
+    dialog.appendChild(el('section', { class: 'detail-section' },
+      el('h3', { text: 'Farm plan document' }),
+      el('p', { class: 'sub', text: 'The full plan for this protocol: what to watch, when to claim, when to leave, and a farm log to copy.' }),
+      el('details', null, el('summary', { text: 'Show the plan' }), el('pre', { class: 'log', text: row.farm_log }))
+    ));
     if (typeof dialog.showModal === 'function') {
       if (!dialog.open) dialog.showModal();
     } else {
