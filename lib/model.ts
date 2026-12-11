@@ -146,6 +146,7 @@ export interface RadarRow {
   maturity_multiplier: number;
   capture_multiplier: number;
   farm_log: string;
+  explain: string;
 }
 
 /** A live-token protocol: it already trades, so the board shows the market's own value, not a model's. */
@@ -701,8 +702,44 @@ export function farmPlanIndex(rows: RadarRow[]): DigestPlan[] {
     .sort((a, b) => b.count - a.count || a.category.localeCompare(b.category));
 }
 
+/** Why a row ranks where it does, in one sentence the dashboard can show and the rules can quote. */
+export function explainRow(row: RadarRow): string {
+  const capture = row.capture_multiplier.toFixed(2);
+  const growth = row.growth_multiplier.toFixed(3);
+  const maturity = row.maturity_multiplier.toFixed(3);
+  const age = row.age_days === null ? 'no listing date' : `${row.age_days} days since first listed`;
+  const growthNote = row.change_7d === null ? 'no seven-day change was reported, so the growth factor is 1' : `${row.change_7d >= 0 ? '+' : ''}${row.change_7d.toFixed(1)}% TVL over seven days`;
+  return `${row.name} ranks ${row.rank} with an implied value of $${(row.implied_value_usd / 1e6).toFixed(1)}M: its TVL of $${(row.tvl_usd / 1e6).toFixed(1)}M is taken at a ${capture} category capture, then ${growthNote} gives a ${growth} growth multiplier and its ${age} gives a ${maturity} maturity multiplier. The estimate is not a price, and a category no pattern names takes the full TVL as its base.`;
+}
+
+/** Why this board is not one the gate will take, or null: coverage, ranks, order, one shared implied value, farm plans and the early floor. */
+export function validateBoard(board: BoardRow[], snapshot: Snapshot): string | null {
+  const issue = boardIssue(board, snapshot);
+  if (issue !== null) return issue;
+  const slugs = new Set<string>();
+  for (const row of board) {
+    if (slugs.has(row.slug)) return `duplicate slug on the board: ${row.slug}`;
+    slugs.add(row.slug);
+    if (!Number.isFinite(row.implied_value_usd) || row.implied_value_usd <= 0) return `non-positive implied value for ${row.slug}`;
+    if (row.age_days !== null && (!Number.isFinite(row.age_days) || row.age_days < 0)) return `negative age for ${row.slug}`;
+    if (!(row.model.capture > 0 && row.model.capture <= 1)) return `capture out of range for ${row.slug}`;
+    if (row.farm_steps.length < 5) return `${row.slug} carries ${row.farm_steps.length} farm steps, fewer than five`;
+    for (const step of row.farm_steps) {
+      if (!step.includes(' Cost: ') || !step.includes(' Time: ')) return `${row.slug} has a farm step without a cost or a time`;
+    }
+  }
+  for (let i = 1; i < board.length; i++) {
+    if (board[i - 1]!.implied_value_usd < board[i]!.implied_value_usd) return `rank ${board[i]!.rank} outranks ${board[i - 1]!.rank} with a higher implied value`;
+  }
+  const floor = snapshot.floor_usd;
+  for (const row of board) {
+    if (!snapshot.watchlist.includes(row.slug) && row.tvl_usd >= floor) return `early row ${row.slug} is at or above the $${floor} floor`;
+  }
+  return null;
+}
+
 export function radarRow(row: BoardRow): RadarRow {
-  return {
+  const base: RadarRow = {
     rank: row.rank,
     slug: row.slug,
     name: row.name,
@@ -719,6 +756,7 @@ export function radarRow(row: BoardRow): RadarRow {
     capture_multiplier: row.model.capture,
     farm_log: farmPlanDocument(row, row.age_days),
   };
+  return { ...base, explain: explainRow(base) };
 }
 
 /** Everything the dashboard renders, from the snapshot. */
