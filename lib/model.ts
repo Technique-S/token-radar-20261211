@@ -147,6 +147,7 @@ export interface RadarRow {
   capture_multiplier: number;
   farm_log: string;
   explain: string;
+  sensitivity: Array<{ label: string; implied: number }>;
 }
 
 /** A live-token protocol: it already trades, so the board shows the market's own value, not a model's. */
@@ -738,7 +739,34 @@ export function validateBoard(board: BoardRow[], snapshot: Snapshot): string | n
   return null;
 }
 
-export function radarRow(row: BoardRow): RadarRow {
+/** The same row under a grid of growth and age assumptions, for the dialog's sensitivity table. */
+export function sensitivity(row: RadarRow, asOf: string, model: ModelConstants = MODEL): Array<{ label: string; implied: number }> {
+  const protocol: SnapshotProtocol = {
+    slug: row.slug,
+    name: row.name,
+    category: row.category,
+    chains: row.chains,
+    tvl_usd: row.tvl_usd,
+    change_7d: row.change_7d,
+    mcap_usd: null,
+    listed_at: row.listed_at,
+    gecko_id: null,
+    symbol: null,
+  };
+  const growths = [-80, 0, 150];
+  const ages = [0, 730, 1460];
+  const out: Array<{ label: string; implied: number }> = [];
+  for (const growth of growths) {
+    for (const age of ages) {
+      const variant: ModelConstants = { ...model, growth_floor: growth, growth_cap: growth, maturity_days: Math.max(1, age) };
+      const value = impliedValue(protocol, asOf, variant).implied;
+      out.push({ label: `growth ${growth > 0 ? '+' : ''}${growth}%, maturity window ${age}d`, implied: value });
+    }
+  }
+  return out;
+}
+
+export function radarRow(row: BoardRow, asOf: string): RadarRow {
   const base: RadarRow = {
     rank: row.rank,
     slug: row.slug,
@@ -755,7 +783,9 @@ export function radarRow(row: BoardRow): RadarRow {
     maturity_multiplier: row.model.maturity_multiplier,
     capture_multiplier: row.model.capture,
     farm_log: farmPlanDocument(row, row.age_days),
+    sensitivity: [],
   };
+  base.sensitivity = sensitivity(base, asOf);
   return { ...base, explain: explainRow(base) };
 }
 
@@ -774,9 +804,9 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     board_size: board.length,
     early_size: early,
     live_size: live.length,
-    rows: board.map(radarRow),
+    rows: board.map((row) => radarRow(row, snapshot.as_of)),
     live,
-    digest: digestBoard(board.map(radarRow), snapshot.watchlist, snapshot.as_of),
+    digest: digestBoard(board.map((row) => radarRow(row, snapshot.as_of)), snapshot.watchlist, snapshot.as_of),
   };
   return { board, radar };
 }

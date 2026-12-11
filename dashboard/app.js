@@ -322,7 +322,13 @@
         el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) }))
       ),
       el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the same function scores every protocol. The page recomputes this row as ' + fmtUsd(impliedOf(row, DATA.model)) + (impliedOf(row, DATA.model) === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' }),
-      el('p', { class: 'sub', text: row.explain })
+      el('p', { class: 'sub', text: row.explain }),
+      el('table', { class: 'sensitivity' },
+        el('thead', null, el('tr', null, el('th', { text: 'Assumption' }), el('th', { text: 'Implied' }))),
+        el('tbody', null, row.sensitivity.map(function (s) {
+          return el('tr', null, el('td', { text: s.label }), el('td', { class: 'num', text: fmtUsd(s.implied) }));
+        }))
+      )
     ));
     dialog.appendChild(el('section', { class: 'detail-section' },
       el('h3', { text: 'Farm plan' }),
