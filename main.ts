@@ -36,10 +36,6 @@ function arg(name: string, fallback: string): string {
 
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
-if (!existsSync(inputFile)) {
-  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
-  process.exit(2);
-}
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 if (arg('self-test', 'false') === 'true') {
@@ -50,6 +46,10 @@ if (arg('self-test', 'false') === 'true') {
   }
   process.stdout.write('token radar self-test: ok\n');
   process.exit(0);
+}
+if (!existsSync(inputFile)) {
+  process.stderr.write(`token radar: no snapshot at ${inputFile}: pass --input <snapshot.json|directory> or mount the sealed /input\n`);
+  process.exit(2);
 }
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
 const { board, radar } = buildRadar(snapshot);
